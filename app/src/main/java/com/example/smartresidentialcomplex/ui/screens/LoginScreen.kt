@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,30 +29,55 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.smartresidentialcomplex.R
+import com.example.smartresidentialcomplex.data.auth.AuthSessionManager
+import com.example.smartresidentialcomplex.data.auth.FakeAuthApiServiceImpl
+import com.example.smartresidentialcomplex.data.auth.LoginRequestDto
+import com.example.smartresidentialcomplex.data.auth.UserRole
 import com.example.smartresidentialcomplex.ui.theme.WixMadeforDisplay
-
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    onLoginClick: (String, String) -> Unit = { _, _ -> },
+    onAuthenticated: (UserRole) -> Unit = {},
     onForgotPasswordClick: () -> Unit = {}
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var rememberMe by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    val authApi = remember { FakeAuthApiServiceImpl() }
+    val coroutineScope = rememberCoroutineScope()
 
     val emailInteractionSource = remember { MutableInteractionSource() }
     val passwordInteractionSource = remember { MutableInteractionSource() }
-
     val scrollState = rememberScrollState()
 
     val brandPurple = Color(0xFF7E608F)
     val textDark = Color(0xFF1E232C)
     val textMuted = Color(0xFF8E8E93)
-    val inputBackground = Color(0xFFF9F9FA)
     val inputBorderUnfocused = Color(0xFFECECEC)
+
+    fun performLogin(targetEmail: String, targetPassword: String) {
+        coroutineScope.launch {
+            isLoading = true
+            authError = null
+            runCatching {
+                val response = authApi.login(LoginRequestDto(targetEmail, targetPassword))
+                AuthSessionManager.saveToken(response.accessToken, rememberMe)
+                AuthSessionManager.getDecodedRole()
+            }.onSuccess { role ->
+                isLoading = false
+                onAuthenticated(role)
+            }.onFailure {
+                isLoading = false
+                authError = "401 Unauthorized: невірний email або пароль"
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -96,8 +122,7 @@ fun LoginScreen(
                     .padding(bottom = 28.dp),
                 shape = RoundedCornerShape(40.dp),
                 border = BorderStroke(1.dp, Color(0xFFF6F6F6)),
-                color = Color.White,
-
+                color = Color.White
             ) {
                 Column(
                     modifier = Modifier
@@ -113,12 +138,50 @@ fun LoginScreen(
                         color = textDark
                     )
 
-                    Spacer(modifier = Modifier.height(48.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Вибір між двома ролями системи (JWT payload)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    ) {
+                        val presets = listOf(
+                            Triple("Адмін ЖК", "admin@kwota.ua", "admin123"),
+                            Triple("Мешканець", "yana@kwota.ua", "user123")
+                        )
+                        presets.forEach { (label, presetEmail, presetPass) ->
+                            val selected = email.equals(presetEmail, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier.clickable {
+                                    email = presetEmail
+                                    password = presetPass
+                                    authError = null
+                                },
+                                shape = CircleShape,
+                                color = if (selected) brandPurple else Color(0xFFF5F3F7),
+                                border = BorderStroke(1.dp, if (selected) brandPurple else Color(0xFFE5DFEC))
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontFamily = WixMadeforDisplay,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) Color.White else brandPurple,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     // 1. Поле введення Email
                     BasicTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {
+                            email = it
+                            authError = null
+                        },
                         textStyle = LocalTextStyle.current.copy(
                             fontFamily = WixMadeforDisplay,
                             fontSize = 14.sp,
@@ -148,7 +211,7 @@ fun LoginScreen(
                             container = {
                                 OutlinedTextFieldDefaults.Container(
                                     enabled = true,
-                                    isError = false,
+                                    isError = authError != null,
                                     interactionSource = emailInteractionSource,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = Color.White,
@@ -167,7 +230,10 @@ fun LoginScreen(
                     // 2. Поле введення Пароля
                     BasicTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = {
+                            password = it
+                            authError = null
+                        },
                         textStyle = LocalTextStyle.current.copy(
                             fontFamily = WixMadeforDisplay,
                             fontSize = 14.sp,
@@ -205,7 +271,6 @@ fun LoginScreen(
                                         ),
                                         contentDescription = if (passwordVisible) "Сховати пароль" else "Показати пароль",
                                         tint = if (passwordVisible) brandPurple else textMuted,
-                                        // Закрите око збільшуємо до 24.dp, а відкрите лишаємо 16.dp (або підберіть під свій файл):
                                         modifier = Modifier.size(if (passwordVisible) 15.dp else 44.dp)
                                     )
                                 }
@@ -214,7 +279,7 @@ fun LoginScreen(
                             container = {
                                 OutlinedTextFieldDefaults.Container(
                                     enabled = true,
-                                    isError = false,
+                                    isError = authError != null,
                                     interactionSource = passwordInteractionSource,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = Color.White,
@@ -225,6 +290,18 @@ fun LoginScreen(
                                     shape = RoundedCornerShape(50)
                                 )
                             }
+                        )
+                    }
+
+                    if (authError != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = authError!!,
+                            fontFamily = WixMadeforDisplay,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFEF4444),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -267,11 +344,12 @@ fun LoginScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
-                    // 4. Кнопка входу
+                    // 4. Кнопка входу через JWT Auth API
                     Button(
-                        onClick = { onLoginClick(email, password) },
+                        onClick = { performLogin(email, password) },
+                        enabled = !isLoading,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -281,15 +359,23 @@ fun LoginScreen(
                             contentColor = Color.White
                         )
                     ) {
-                        Text(
-                            text = "Увійти",
-                            fontFamily = WixMadeforDisplay,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = "Увійти",
+                                fontFamily = WixMadeforDisplay,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     // 5. Текст розділювача
                     Text(
@@ -302,16 +388,28 @@ fun LoginScreen(
                         lineHeight = 18.sp
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // 6. Кнопки соцмереж
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SocialIconButton(iconRes = R.drawable.facebook, contentDesc = "Facebook")
-                        SocialIconButton(iconRes = R.drawable.google, contentDesc = "Google")
-                        SocialIconButton(iconRes = R.drawable.diia, contentDesc = "Дія")
+                        SocialIconButton(
+                            iconRes = R.drawable.facebook,
+                            contentDesc = "Facebook",
+                            onClick = { performLogin("yana@kwota.ua", "user123") }
+                        )
+                        SocialIconButton(
+                            iconRes = R.drawable.google,
+                            contentDesc = "Google",
+                            onClick = { performLogin("yana@kwota.ua", "user123") }
+                        )
+                        SocialIconButton(
+                            iconRes = R.drawable.diia,
+                            contentDesc = "Дія",
+                            onClick = { performLogin("admin@kwota.ua", "admin123") }
+                        )
                     }
                 }
             }
@@ -319,7 +417,6 @@ fun LoginScreen(
     }
 }
 
-// Компонент рамки для кнопок входу
 @Composable
 fun SocialIconButton(
     iconRes: Int,

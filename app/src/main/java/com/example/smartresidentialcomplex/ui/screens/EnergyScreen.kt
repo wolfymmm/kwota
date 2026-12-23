@@ -25,100 +25,70 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.smartresidentialcomplex.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.smartresidentialcomplex.model.DeviceEntity
 import com.example.smartresidentialcomplex.ui.components.ProfileSwitch
-import com.example.smartresidentialcomplex.ui.theme.AppBackground
 import com.example.smartresidentialcomplex.ui.theme.AppTheme
-import com.example.smartresidentialcomplex.ui.theme.SmartResidentialComplexTheme
 import com.example.smartresidentialcomplex.ui.theme.WixMadeforDisplay
+import com.example.smartresidentialcomplex.viewmodel.SmartHomeViewModel
 import java.util.Locale
-
-data class EditableEnergyDevice(
-    val id: String,
-    val name: String,
-    val powerWatt: Double,
-    val hoursPerDay: Double,
-    val isEnabled: Boolean = true,
-    val iconRes: Int? = null,
-    val dailyDistribution: List<Float>
-) {
-    val consumptionKwh: Double
-        get() = if (isEnabled) (powerWatt * hoursPerDay) / 1000.0 else 0.0
-}
 
 @Composable
 fun EnergyScreen(
+    viewModel: SmartHomeViewModel,
     onBackClick: () -> Unit = {}
 ) {
     val colors = AppTheme.colors
     val cardBorder = BorderStroke(1.dp, colors.textMuted.copy(alpha = 0.22f))
 
+    // Реактивний список усіх приладів із Room Database
+    val devices by viewModel.devices.collectAsStateWithLifecycle()
+
     val periods = listOf("День", "Тиждень", "Місяць", "Рік")
     var selectedPeriod by remember { mutableStateOf("День") }
+    var editingDevice by remember { mutableStateOf<DeviceEntity?>(null) }
 
-    // Стан списку приладів
-    var devices by remember {
-        mutableStateOf(
-            listOf(
-                EditableEnergyDevice(
-                    id = "1",
-                    name = "Smart TV",
-                    powerWatt = 200.0,
-                    hoursPerDay = 5.0,
-                    isEnabled = true,
-                    iconRes = R.drawable.ic_edit,
-                    dailyDistribution = listOf(0.0f, 0.1f, 0.2f, 0.3f, 0.7f, 1.0f, 0.4f)
-                ),
-                EditableEnergyDevice(
-                    id = "2",
-                    name = "Air Conditioner",
-                    powerWatt = 1500.0,
-                    hoursPerDay = 6.5,
-                    isEnabled = true,
-                    iconRes = R.drawable.ic_energy,
-                    dailyDistribution = listOf(0.2f, 0.1f, 0.6f, 0.9f, 0.8f, 0.5f, 0.2f)
-                ),
-                EditableEnergyDevice(
-                    id = "3",
-                    name = "Smart Lamp",
-                    powerWatt = 40.0,
-                    hoursPerDay = 7.0,
-                    isEnabled = true,
-                    iconRes = R.drawable.ic_edit,
-                    dailyDistribution = listOf(0.2f, 0.6f, 0.0f, 0.0f, 0.4f, 1.0f, 0.8f)
-                ),
-                EditableEnergyDevice(
-                    id = "4",
-                    name = "Device",
-                    powerWatt = 800.0,
-                    hoursPerDay = 2.0,
-                    isEnabled = false,
-                    iconRes = null,
-                    dailyDistribution = listOf(0.1f, 0.2f, 0.5f, 0.8f, 0.4f, 0.2f, 0.0f)
-                )
-            )
-        )
+    // Множник періоду для відображення споживання у картках
+    val periodMultiplier = when (selectedPeriod) {
+        "День" -> 1.0
+        "Тиждень" -> 7.0
+        "Місяць" -> 30.0
+        "Рік" -> 365.0
+        else -> 1.0
     }
 
-    var editingDevice by remember { mutableStateOf<EditableEnergyDevice?>(null) }
+    // Профілі погодинного навантаження для побудови стовпчикової діаграми
     val intervalsCount = 7
-    val barValues = remember(devices) {
-        val totalDailyLoads = FloatArray(intervalsCount) { 0f }
+    val barValues = remember(devices, selectedPeriod) {
+        val totalLoads = FloatArray(intervalsCount) { 0f }
 
-        devices.filter { it.isEnabled }.forEach { device ->
-            val powerKw = (device.powerWatt / 1000.0).toFloat()
+        // Різні патерни розподілу залежно від обраного періоду
+        val periodPattern = when (selectedPeriod) {
+            "День" -> listOf(0.25f, 0.40f, 0.55f, 0.75f, 0.95f, 1.0f, 0.60f)
+            "Тиждень" -> listOf(0.65f, 0.70f, 0.60f, 0.80f, 0.85f, 1.0f, 0.90f)
+            "Місяць" -> listOf(0.55f, 0.72f, 0.68f, 0.90f, 0.84f, 0.96f, 0.78f)
+            else -> listOf(0.95f, 0.80f, 0.60f, 0.50f, 0.70f, 0.88f, 1.0f)
+        }
+
+        devices.filter { it.isEnabled }.forEachIndexed { devIndex, device ->
+            val dailyKwh = device.dailyConsumptionKwh.toFloat()
             for (i in 0 until intervalsCount) {
-                val weight = device.dailyDistribution.getOrElse(i) { 0.4f }
-                totalDailyLoads[i] += powerKw * weight
+                // Легке зміщення фази для кожного приладу для реалістичного розподілу
+                val shift = (i + devIndex) % intervalsCount
+                val weight = periodPattern[shift]
+                totalLoads[i] += dailyKwh * weight
             }
         }
 
-        val maxVal = totalDailyLoads.maxOrNull()?.takeIf { it > 0f } ?: 1f
-        totalDailyLoads.map { load ->
-            ((load / maxVal) * 0.82f).coerceIn(0.10f, 0.92f)
+        val maxVal = totalLoads.maxOrNull()?.takeIf { it > 0f } ?: 1f
+        if (devices.none { it.isEnabled }) {
+            List(intervalsCount) { 0.08f }
+        } else {
+            totalLoads.map { load ->
+                ((load / maxVal) * 0.85f).coerceIn(0.12f, 0.95f)
+            }
         }
     }
 
@@ -130,6 +100,7 @@ fun EnergyScreen(
                 .padding(horizontal = 24.dp)
                 .padding(top = 16.dp)
         ) {
+            // Кнопка назад
             Surface(
                 modifier = Modifier
                     .size(44.dp)
@@ -223,7 +194,7 @@ fun EnergyScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Графік, що динамічно реагує на зміну карток
+            // Графік, що динамічно реагує на прилади з Room
             EnergyBarChartCard(
                 barValues = barValues,
                 barColor = colors.brandPurple.copy(alpha = 0.65f),
@@ -233,7 +204,7 @@ fun EnergyScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Сітка карток приладів
+            // Сітка карток приладів з БД
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(bottom = 120.dp),
@@ -244,27 +215,27 @@ fun EnergyScreen(
                 items(devices, key = { it.id }) { device ->
                     EnergyDeviceCard(
                         device = device,
+                        periodMultiplier = periodMultiplier,
                         border = cardBorder,
-                        onClick = { editingDevice = device } // Відкрити редагування
+                        onClick = { editingDevice = device }
                     )
                 }
             }
         }
 
-        // Діалогове вікно швидкого редагування картки приладу
+        // Діалогове вікно редагування параметрів із прямим збереженням у Room
         editingDevice?.let { targetDevice ->
             EditDeviceMetricsDialog(
                 device = targetDevice,
                 onDismiss = { editingDevice = null },
                 onSave = { updatedDevice ->
-                    devices = devices.map { if (it.id == updatedDevice.id) updatedDevice else it }
+                    viewModel.updateDevice(updatedDevice)
                     editingDevice = null
                 }
             )
         }
     }
 }
-
 
 @Composable
 private fun EnergyBarChartCard(
@@ -292,7 +263,6 @@ private fun EnergyBarChartCard(
                 val canvasWidth = size.width
                 val canvasHeight = size.height
 
-                // Пунктирні лінії осей
                 val gridLines = 5
                 val pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
@@ -307,7 +277,6 @@ private fun EnergyBarChartCard(
                     )
                 }
 
-                // Стовпчики
                 val barCount = barValues.size
                 val barSpacing = 10.dp.toPx()
                 val totalSpacing = barSpacing * (barCount - 1)
@@ -332,11 +301,13 @@ private fun EnergyBarChartCard(
 
 @Composable
 private fun EnergyDeviceCard(
-    device: EditableEnergyDevice,
+    device: DeviceEntity,
+    periodMultiplier: Double,
     border: BorderStroke,
     onClick: () -> Unit
 ) {
     val colors = AppTheme.colors
+    val calculatedKwh = device.dailyConsumptionKwh * periodMultiplier
 
     Surface(
         modifier = Modifier
@@ -364,14 +335,12 @@ private fun EnergyDeviceCard(
                     color = colors.actionButtonBg
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (device.iconRes != null) {
-                            Icon(
-                                painter = painterResource(id = device.iconRes),
-                                contentDescription = device.name,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(id = device.resolvedIconRes),
+                            contentDescription = device.name,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
 
@@ -388,11 +357,12 @@ private fun EnergyDeviceCard(
                     fontFamily = WixMadeforDisplay,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = colors.textMuted
+                    color = colors.textMuted,
+                    maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${String.format(Locale.US, "%.2f", device.consumptionKwh)} кВт/год",
+                    text = "${String.format(Locale.US, "%.2f", calculatedKwh)} кВт/год",
                     fontFamily = WixMadeforDisplay,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -403,12 +373,11 @@ private fun EnergyDeviceCard(
     }
 }
 
-
 @Composable
 private fun EditDeviceMetricsDialog(
-    device: EditableEnergyDevice,
+    device: DeviceEntity,
     onDismiss: () -> Unit,
-    onSave: (EditableEnergyDevice) -> Unit
+    onSave: (DeviceEntity) -> Unit
 ) {
     val colors = AppTheme.colors
 
@@ -430,7 +399,6 @@ private fun EditDeviceMetricsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Увімкнення / вимкнення пристрою
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -483,8 +451,8 @@ private fun EditDeviceMetricsDialog(
                     val hrs = hoursInput.toDoubleOrNull() ?: device.hoursPerDay
                     onSave(
                         device.copy(
-                            name = nameInput,
-                            powerWatt = pWatt,
+                            name = nameInput.trim().ifBlank { device.name },
+                            powerWatt = pWatt.coerceAtLeast(1.0),
                             hoursPerDay = hrs.coerceIn(0.0, 24.0),
                             isEnabled = isEnabledState
                         )
@@ -511,14 +479,4 @@ private fun EditDeviceMetricsDialog(
         containerColor = colors.cardBackground,
         shape = RoundedCornerShape(22.dp)
     )
-}
-
-@Preview(showBackground = true, widthDp = 360, heightDp = 800)
-@Composable
-fun EnergyScreenPreview() {
-    SmartResidentialComplexTheme(darkTheme = false) {
-        AppBackground {
-            EnergyScreen()
-        }
-    }
 }

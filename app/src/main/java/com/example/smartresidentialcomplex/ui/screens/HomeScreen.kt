@@ -18,72 +18,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartresidentialcomplex.R
+import com.example.smartresidentialcomplex.model.DeviceEntity
 import com.example.smartresidentialcomplex.ui.components.ProfileSwitch
 import com.example.smartresidentialcomplex.ui.theme.AppTheme
-import com.example.smartresidentialcomplex.ui.theme.SmartResidentialComplexTheme
 import com.example.smartresidentialcomplex.ui.theme.WixMadeforDisplay
-
-// Модель для пристрою
-data class DeviceItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val iconRes: Int,
-    val isEnabled: Boolean
-)
+import com.example.smartresidentialcomplex.viewmodel.SmartHomeViewModel
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
+    viewModel: SmartHomeViewModel,
     onNotificationClick: () -> Unit = {},
     onAddDeviceClick: () -> Unit = {},
-    onDeviceClick: (DeviceItem) -> Unit = {},
-    onDeviceDeleteClick: (DeviceItem) -> Unit = {}
+    onDeviceClick: (DeviceEntity) -> Unit = {}
 ) {
-    val colors = AppTheme.colors
+    val devices by viewModel.filteredDevices.collectAsStateWithLifecycle()
+    val selectedRoom by viewModel.selectedRoomFilter.collectAsStateWithLifecycle()
+    val todayKwh by viewModel.todayConsumptionKwh.collectAsStateWithLifecycle()
 
-    // Список фільтрів кімнат
-    val rooms = listOf("Усі прилади", "Вітальня", "Кухня", "Спальня")
-    var selectedRoom by remember { mutableStateOf("Усі прилади") }
-
-    // Стан пристроїв
-    var devices by remember {
-        mutableStateOf(
-            listOf(
-                DeviceItem(
-                    id = "1",
-                    title = "Smart TV",
-                    subtitle = "My Smart LG C2 LED",
-                    iconRes = R.drawable.ic_edit,
-                    isEnabled = true
-                ),
-                DeviceItem(
-                    id = "2",
-                    title = "Кондиціонер",
-                    subtitle = "Cooper&Hunter CH-S07TXF2-NG",
-                    iconRes = R.drawable.ic_edit,
-                    isEnabled = true
-                ),
-                DeviceItem(
-                    id = "3",
-                    title = "Smart Lamp",
-                    subtitle = "Smart LED Lamp",
-                    iconRes = R.drawable.ic_edit,
-                    isEnabled = true
-                )
-            )
-        )
-    }
+    val rooms = listOf("Усі прилади", "Вітальня", "Кухня", "Спальня", "Ванна")
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(top = 20.dp)
     ) {
-        // 1. Верхній блок: Користувач + Сповіщення
         HeaderSection(
             onNotificationClick = onNotificationClick,
             modifier = Modifier.padding(horizontal = 24.dp)
@@ -91,23 +54,21 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 2. Статистика споживання енергії (2 картки)
         EnergyStatsRow(
+            todayKwh = todayKwh,
             modifier = Modifier.padding(horizontal = 24.dp)
         )
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 3. Горизонтальний список категорій / кімнат
         RoomsFilterRow(
             rooms = rooms,
             selectedRoom = selectedRoom,
-            onRoomSelected = { selectedRoom = it }
+            onRoomSelected = { viewModel.selectRoomFilter(it) }
         )
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // 4. Сітка приладів з кнопкою додавання
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 120.dp),
@@ -115,31 +76,21 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Перший елемент — картка "+" для додавання нового девайса
             item {
                 AddDeviceCard(onClick = onAddDeviceClick)
             }
 
-            // Список активних пристроїв
             items(devices, key = { it.id }) { device ->
                 DeviceCard(
                     device = device,
                     onClick = { onDeviceClick(device) },
-                    onToggle = { isChecked ->
-                        devices = devices.map {
-                            if (it.id == device.id) it.copy(isEnabled = isChecked) else it
-                        }
-                    },
-                    onDelete = { onDeviceDeleteClick(device) }
+                    onToggle = { isChecked -> viewModel.toggleDevice(device, isChecked) },
+                    onDelete = { viewModel.deleteDevice(device) }
                 )
             }
         }
     }
 }
-
-// -------------------------------------------------------------
-// КОМПОНЕНТИ ЕКРАНА
-// -------------------------------------------------------------
 
 @Composable
 private fun HeaderSection(
@@ -192,9 +143,8 @@ private fun HeaderSection(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_edit),
+                    painter = painterResource(id = R.drawable.ic_notifications),
                     contentDescription = "Сповіщення",
-                    tint = colors.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -203,21 +153,24 @@ private fun HeaderSection(
 }
 
 @Composable
-private fun EnergyStatsRow(modifier: Modifier = Modifier) {
+private fun EnergyStatsRow(todayKwh: Double, modifier: Modifier = Modifier) {
+    val formattedToday = String.format(Locale.US, "%.1f кВт/год", todayKwh)
+    val formattedMonth = String.format(Locale.US, "%.0f кВт/год", todayKwh * 30)
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         StatCard(
             modifier = Modifier.weight(1f),
-            value = "4.2 кВт/год",
+            value = formattedToday,
             label = "Сьогодні",
-            iconRes = R.drawable.ic_edit
+            iconRes = R.drawable.ic_today
         )
         StatCard(
             modifier = Modifier.weight(1f),
-            value = "125 кВт/год",
-            label = "За місяць",
+            value = formattedMonth,
+            label = "Прогноз за місяць",
             iconRes = R.drawable.ic_energy
         )
     }
@@ -347,7 +300,7 @@ private fun AddDeviceCard(onClick: () -> Unit) {
 
 @Composable
 private fun DeviceCard(
-    device: DeviceItem,
+    device: DeviceEntity,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit
@@ -367,20 +320,19 @@ private fun DeviceCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Верхня лінія: іконка приладу + кошик
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = device.iconRes),
+                    painter = painterResource(id = device.resolvedIconRes),
                     contentDescription = null,
                     tint = colors.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_edit),
+                    painter = painterResource(id = R.drawable.ic_delete),
                     contentDescription = "Видалити",
                     tint = colors.textMuted.copy(alpha = 0.6f),
                     modifier = Modifier
@@ -389,10 +341,9 @@ private fun DeviceCard(
                 )
             }
 
-            // Назва та опис пристрою
             Column {
                 Text(
-                    text = device.title,
+                    text = device.name,
                     fontFamily = WixMadeforDisplay,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -401,16 +352,14 @@ private fun DeviceCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = device.subtitle,
+                    text = "${device.room} • ${device.subtitle}",
                     fontFamily = WixMadeforDisplay,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Normal,
                     color = colors.textMuted,
                     maxLines = 1
                 )
             }
 
-            // Перемикач живлення справа внизу
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.CenterEnd
@@ -425,13 +374,5 @@ private fun DeviceCard(
                 )
             }
         }
-    }
-}
-
-@Preview(showBackground = true, widthDp = 360, heightDp = 800)
-@Composable
-fun HomeScreenPreview() {
-    SmartResidentialComplexTheme(darkTheme = false) {
-        HomeScreen()
     }
 }
