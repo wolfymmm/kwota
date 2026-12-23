@@ -16,35 +16,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartresidentialcomplex.R
-import com.example.smartresidentialcomplex.ui.theme.AppBackground
+import com.example.smartresidentialcomplex.model.DevicePresets
 import com.example.smartresidentialcomplex.ui.theme.AppTheme
-import com.example.smartresidentialcomplex.ui.theme.SmartResidentialComplexTheme
 import com.example.smartresidentialcomplex.ui.theme.WixMadeforDisplay
+import com.example.smartresidentialcomplex.viewmodel.SmartHomeViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDeviceScreen(
-    onBackClick: () -> Unit = {},
-    onDeviceAdded: (room: String, name: String, brand: String, model: String, power: String) -> Unit = { _, _, _, _, _ -> }
+    viewModel: SmartHomeViewModel,
+    onBackClick: () -> Unit = {}
 ) {
     val colors = AppTheme.colors
+    val formState by viewModel.formState.collectAsStateWithLifecycle()
 
-    var selectedCategory by remember { mutableStateOf("Інший") }
-    var selectedRoom by remember { mutableStateOf("") }
     var isRoomDropdownExpanded by remember { mutableStateOf(false) }
-
-    var deviceName by remember { mutableStateOf("") }
-    var brandName by remember { mutableStateOf("") }
-    var modelName by remember { mutableStateOf("") }
-    var nominalPower by remember { mutableStateOf("") }
-
-    val categories = listOf("Smart TV", "Кондиціонер", "Інший")
     val rooms = listOf("Кухня", "Ванна", "Вітальня", "Спальня")
-
     val scrollState = rememberScrollState()
 
     Column(
@@ -75,7 +66,6 @@ fun AddDeviceScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Головний заголовок
         Text(
             text = "Новий пристрій",
             fontFamily = WixMadeforDisplay,
@@ -86,31 +76,29 @@ fun AddDeviceScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Підзаголовок
         Text(
             text = "Оберіть пристрій із переліку або\nдодайте власний.",
             fontFamily = WixMadeforDisplay,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Normal,
             lineHeight = 18.sp,
             color = colors.textSecondary
         )
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // Рядок горизонтального вибору категорій
+        // Горизонтальний вибір шаблонів із DevicePresets
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            categories.forEach { category ->
-                val isSelected = category == selectedCategory
+            DevicePresets.templates.forEach { template ->
+                val isSelected = template.categoryName == formState.selectedCategory
                 Surface(
                     modifier = Modifier
                         .height(44.dp)
-                        .clickable { selectedCategory = category },
+                        .clickable { viewModel.applyTemplate(template) },
                     shape = RoundedCornerShape(22.dp),
                     color = if (isSelected) colors.brandPurple else colors.cardBackground
                 ) {
@@ -119,7 +107,7 @@ fun AddDeviceScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = category,
+                            text = template.categoryName,
                             fontFamily = WixMadeforDisplay,
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
@@ -132,7 +120,7 @@ fun AddDeviceScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Біла картка форми
+        // Біла картка форми з валідацією та підказками
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -150,9 +138,13 @@ fun AddDeviceScreen(
                     onExpandedChange = { isRoomDropdownExpanded = !isRoomDropdownExpanded }
                 ) {
                     OutlinedTextField(
-                        value = selectedRoom,
+                        value = formState.room,
                         onValueChange = {},
                         readOnly = true,
+                        isError = formState.roomError != null,
+                        supportingText = formState.roomError?.let { err ->
+                            { Text(text = err, fontSize = 11.sp) }
+                        },
                         placeholder = {
                             Text(
                                 text = "Кімната",
@@ -180,7 +172,7 @@ fun AddDeviceScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                     )
 
                     ExposedDropdownMenu(
@@ -189,15 +181,9 @@ fun AddDeviceScreen(
                     ) {
                         rooms.forEach { room ->
                             DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = room,
-                                        fontFamily = WixMadeforDisplay,
-                                        fontSize = 14.sp
-                                    )
-                                },
+                                text = { Text(text = room, fontFamily = WixMadeforDisplay, fontSize = 14.sp) },
                                 onClick = {
-                                    selectedRoom = room
+                                    viewModel.updateForm(room = room)
                                     isRoomDropdownExpanded = false
                                 }
                             )
@@ -205,48 +191,40 @@ fun AddDeviceScreen(
                     }
                 }
 
-                // Поле: Назва пристрою
-                DeviceInputField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    placeholder = "Назва пристрою"
+                ValidatedDeviceInputField(
+                    value = formState.name,
+                    onValueChange = { viewModel.updateForm(name = it) },
+                    placeholder = "Назва пристрою",
+                    errorText = formState.nameError
                 )
 
-                // Поле: Виробник, назва бренду
-                DeviceInputField(
-                    value = brandName,
-                    onValueChange = { brandName = it },
+                ValidatedDeviceInputField(
+                    value = formState.brand,
+                    onValueChange = { viewModel.updateForm(brand = it) },
                     placeholder = "Виробник, назва бренду"
                 )
 
-                // Поле: Модель пристрою
-                DeviceInputField(
-                    value = modelName,
-                    onValueChange = { modelName = it },
+                ValidatedDeviceInputField(
+                    value = formState.model,
+                    onValueChange = { viewModel.updateForm(model = it) },
                     placeholder = "Модель пристрою"
                 )
 
-                // Поле: Номінальна потужність
-                DeviceInputField(
-                    value = nominalPower,
-                    onValueChange = { nominalPower = it },
-                    placeholder = "Номінальна потужність",
+                ValidatedDeviceInputField(
+                    value = formState.powerWatt,
+                    onValueChange = { viewModel.updateForm(power = it) },
+                    placeholder = "Номінальна потужність (Вт)",
+                    helperText = "Наприклад: 150 для ТВ або 1200 для кондиціонера",
+                    errorText = formState.powerError,
                     keyboardType = KeyboardType.Number
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Кнопка: Додати пристрій
+                // Кнопка зі станом завантаження
                 Button(
-                    onClick = {
-                        onDeviceAdded(
-                            selectedRoom,
-                            deviceName,
-                            brandName,
-                            modelName,
-                            nominalPower
-                        )
-                    },
+                    onClick = { viewModel.submitDevice(onSuccess = onBackClick) },
+                    enabled = !formState.isSubmitting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
@@ -255,13 +233,21 @@ fun AddDeviceScreen(
                         containerColor = Color(0xFF141316)
                     )
                 ) {
-                    Text(
-                        text = "Додати пристрій",
-                        fontFamily = WixMadeforDisplay,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
+                    if (formState.isSubmitting) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Додати пристрій",
+                            fontFamily = WixMadeforDisplay,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
         }
@@ -269,10 +255,12 @@ fun AddDeviceScreen(
 }
 
 @Composable
-private fun DeviceInputField(
+private fun ValidatedDeviceInputField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
+    helperText: String? = null,
+    errorText: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
     val colors = AppTheme.colors
@@ -280,6 +268,12 @@ private fun DeviceInputField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        isError = errorText != null,
+        supportingText = when {
+            errorText != null -> ({ Text(text = errorText, fontSize = 11.sp) })
+            helperText != null -> ({ Text(text = helperText, fontSize = 11.sp, color = colors.textMuted) })
+            else -> null
+        },
         placeholder = {
             Text(
                 text = placeholder,
@@ -301,14 +295,4 @@ private fun DeviceInputField(
         ),
         modifier = Modifier.fillMaxWidth()
     )
-}
-
-@Preview(showBackground = true, widthDp = 360, heightDp = 800)
-@Composable
-fun AddDeviceScreenPreview() {
-    SmartResidentialComplexTheme(darkTheme = false) {
-        AppBackground {
-            AddDeviceScreen()
-        }
-    }
 }

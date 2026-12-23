@@ -32,7 +32,7 @@ fun ProfileSwitch(
         targetValue = if (checked) width - thumbSize - padding else padding,
         label = "thumb_offset"
     )
-    
+
     Box(
         modifier = Modifier
             .size(width = width, height = height)
